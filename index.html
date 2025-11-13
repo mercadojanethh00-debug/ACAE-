@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ACAE - Login</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f2f4f7;
+      margin: 0;
+      padding: 0;
+      text-align: center;
+    }
+    header {
+      background-color: #007bff;
+      color: white;
+      padding: 20px;
+      font-size: 1.5em;
+    }
+    main {
+      margin-top: 50px;
+    }
+    .login-container {
+      background: white;
+      width: 350px;
+      margin: 0 auto;
+      padding: 30px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      text-align: left;
+    }
+    input[type="email"], input[type="password"] {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 15px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      box-sizing: border-box; 
+    }
+    button {
+      background-color: #28a745;
+      color: white;
+      padding: 10px 15px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 1em;
+      width: 100%;
+    }
+    button:hover {
+      background-color: #218838;
+    }
+    .error-message {
+      color: red;
+      margin-top: 10px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    ACAE - Administración y Control de Asistencia Escolar
+  </header>
+
+  <main>
+    <div class="login-container">
+      <h2>Iniciar Sesión</h2>
+      <form id="loginForm">
+        <label for="email">Email:</label>
+        <input type="email" id="email" required>
+
+        <label for="password">Contraseña:</label>
+        <input type="password" id="password" required>
+        
+        <button type="submit" id="loginButton">Acceder al Sistema</button>
+      </form>
+
+      <p class="error-message" id="errorMessage"></p>
+      
+      <hr style="margin: 20px 0;">
+      <p style="text-align: center; font-size: 0.9em;">
+        *Si no tienes cuenta, puedes registrarte <a href="#" id="registerLink">aquí</a> (solo para pruebas iniciales).
+      </p>
+    </div>
+  </main>
+
+  <script type="module">
+    // 1. Importar las funciones necesarias (Auth y Firestore)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-app.js";
+    import { 
+      getAuth, 
+      signInWithEmailAndPassword, 
+      createUserWithEmailAndPassword 
+    } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-auth.js";
+    import { 
+        getFirestore, 
+        doc, 
+        getDoc, 
+        setDoc 
+    } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-firestore.js";
+
+    // 2. Configuración de Firebase de tu proyecto (CONFIRMA ESTOS DATOS)
+    const firebaseConfig = {
+      apiKey: "AIzaSyA-fYOWqCH72CD3zyTVDJ3AOaBepHvkDk8",
+      authDomain: "acae--control-de-asistencia.firebaseapp.com",
+      projectId: "acae--control-de-asistencia",
+      storageBucket: "acae--control-de-asistencia.firebasestorage.app",
+      messagingSenderId: "719686849155",
+      appId: "1:719686849155:web:331324268ad5487fe001b6",
+      measurementId: "G-ZSMCHJX40S"
+    };
+
+    // 3. Inicializar Firebase y obtener los servicios
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app); 
+    const db = getFirestore(app); // Inicialización de Firestore
+
+    console.log("✅ Firebase, Auth y Firestore conectados");
+
+    // 4. Referencias a elementos del DOM
+    const loginForm = document.getElementById('loginForm');
+    const errorMessage = document.getElementById('errorMessage');
+    const registerLink = document.getElementById('registerLink');
+
+    // 5. Escuchador de eventos para el Login (Autenticación y Autorización)
+    loginForm.addEventListener('submit', (e) => {
+      e.preventDefault(); 
+
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      errorMessage.textContent = '';
+      
+      // 1. Intentar iniciar sesión (Autenticación)
+      signInWithEmailAndPassword(auth, email, password)
+        .then(async (userCredential) => {
+            // ÉXITO en la Autenticación
+            const user = userCredential.user;
+            
+            // 2. Buscar el documento del rol en Firestore (Colección: usuarios)
+            const docRef = doc(db, "usuarios", user.uid); 
+            const docSnap = await getDoc(docRef); 
+
+            if (docSnap.exists()) {
+                // ÉXITO: Leer el rol y redirigir
+                const userRole = docSnap.data().rol;
+                
+                // Redirigir según el rol
+                if (userRole === 'administrador') {
+                    window.location.href = "admin_dashboard.html";
+                } else if (userRole === 'preceptor') {
+                    window.location.href = "preceptor_dashboard.html";
+                } else {
+                    // Rol no reconocido: Cierra sesión por seguridad
+                    errorMessage.textContent = 'Error: Rol de usuario no reconocido. Contacte al Administrador.';
+                    auth.signOut(); 
+                }
+            } else {
+                // Usuario autenticado, pero sin rol asignado
+                errorMessage.textContent = 'Error de rol: Usuario autenticado pero sin permisos asignados. Contacte al Administrador.';
+                auth.signOut(); 
+            }
+        })
+        .catch((error) => {
+            // FALLO en el Login 
+            errorMessage.textContent = 'Error de acceso: Credenciales incorrectas o usuario no registrado.';
+            console.error(error.message);
+        });
+    });
+
+    // 6. Función de Registro (Asigna rol 'preceptor' por defecto)
+    registerLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        
+        const email = prompt("Email para el nuevo usuario (Rol: Preceptor)");
+        const password = prompt("Contraseña (mínimo 6 caracteres)");
+
+        if (email && password) {
+            // 1. Crear el usuario en Firebase Authentication
+            createUserWithEmailAndPassword(auth, email, password)
+                .then(async (userCredential) => {
+                    const user = userCredential.user;
+                    const userId = user.uid;
+                    
+                    // 2. Asignar el rol 'preceptor' en Firestore automáticamente
+                    const docRef = doc(db, "usuarios", userId);
+                    await setDoc(docRef, {
+                        rol: "preceptor",
+                        email: email,
+                    });
+                    
+                    alert(`¡Usuario ${email} registrado con éxito! Rol asignado: Preceptor. Ya puedes iniciar sesión.`);
+                })
+                .catch((error) => {
+                    alert("Error al registrar: " + error.message);
+                });
+        }
+    });
+  </script>
+</body>
+</html>

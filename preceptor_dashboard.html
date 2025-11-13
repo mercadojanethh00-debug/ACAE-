@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ACAE - Panel de Preceptor</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #fff9e6; margin: 0; padding: 0; text-align: center; }
+        header { background-color: #ff9800; color: white; padding: 20px; font-size: 1.8em; }
+        main { margin-top: 50px; }
+        .content { 
+            background: white; 
+            display: inline-block; 
+            width: 80%; 
+            max-width: 600px; 
+            padding: 30px; 
+            border-radius: 10px; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15); 
+            text-align: left;
+        }
+        .logout-btn { 
+            background-color: #dc3545; 
+            color: white; 
+            border: none; 
+            padding: 10px 20px; 
+            border-radius: 5px; 
+            cursor: pointer; 
+            margin-top: 20px; 
+            width: 100%; 
+            display: block; 
+        }
+        .asistencia-box {
+            border: 2px solid #ff9800;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+        #qrInput {
+            width: 100%;
+            padding: 12px;
+            font-size: 1.1em;
+            text-align: center;
+            margin-bottom: 15px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        .register-btn {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            width: 100%;
+        }
+        #reporteList {
+            list-style-type: none;
+            padding: 0;
+            margin-top: 10px;
+        }
+        #reporteList li {
+            padding: 5px 0;
+            border-bottom: 1px dashed #eee;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        Panel de Preceptor ACAE 🍎
+    </header>
+
+    <main>
+        <div class="content">
+            <h1 id="welcomeMessage">Bienvenido/a, Preceptor/a</h1>
+            
+            <h2>Toma de Asistencia</h2>
+            
+            <div class="asistencia-box">
+                <p>Simulación de Escaneo QR/Código de Barras:</p>
+                <form id="attendanceForm">
+                    <input type="text" id="qrInput" placeholder="Escanee el Código QR o ingrese el DNI (Ej: ACAE-40111222)" required>
+                    <button type="submit" class="register-btn">Registrar Presencia</button>
+                </form>
+                <p id="attendanceMessage" style="margin-top: 15px; text-align: center; font-weight: bold;"></p>
+            </div>
+
+            <h3 style="margin-top: 30px;">Reporte de Asistencia del Día:</h3>
+            <ul id="reporteList">
+                <li>Cargando Reporte...</li>
+            </ul>
+
+            <button class="logout-btn" id="logoutBtn">Cerrar Sesión</button>
+        </div>
+    </main>
+
+    <script type="module">
+        // 1. Importar las funciones necesarias
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            getDoc, 
+            setDoc, 
+            collection,
+            query,
+            where,
+            getDocs
+        } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-firestore.js";
+
+        // 2. Configuración de Firebase (USA TUS DATOS REALES)
+        const firebaseConfig = {
+            apiKey: "AIzaSyA-fYOWqCH72CD3zyTVDJ3AOaBepHvkDk8",
+            authDomain: "acae--control-de-asistencia.firebaseapp.com",
+            projectId: "acae--control-de-asistencia",
+            storageBucket: "acae--control-de-asistencia.firebasestorage.app",
+            messagingSenderId: "719686849155",
+            appId: "1:719686849155:web:331324268ad5487fe001b6",
+            measurementId: "G-ZSMCHJX40S"
+        };
+
+        // 3. Inicializar Firebase
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        
+        // 4. Referencias a elementos del DOM
+        const logoutBtn = document.getElementById('logoutBtn');
+        const attendanceForm = document.getElementById('attendanceForm');
+        const qrInput = document.getElementById('qrInput');
+        const attendanceMessage = document.getElementById('attendanceMessage');
+        const reporteList = document.getElementById('reporteList');
+
+        let currentPreceptorId = null; 
+
+        /* ------------------------------------------- */
+        /* TOMA DE ASISTENCIA (Core de ACAE)           */
+        /* ------------------------------------------- */
+        attendanceForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const qrData = qrInput.value.trim();
+            attendanceMessage.textContent = 'Procesando...';
+            
+            // 1. Extraer el DNI del QR 
+            const dniMatch = qrData.match(/ACAE-(\d+)/);
+            if (!dniMatch) {
+                attendanceMessage.textContent = '❌ Formato de QR/DNI inválido. Debe empezar con ACAE-';
+                return;
+            }
+            const studentDNI = dniMatch[1];
+
+            try {
+                // 🚨 DIAGNÓSTICO: Muestra el DNI que se busca 🚨
+                console.log("DNI EXTRAÍDO Y BUSCADO:", studentDNI, "Tipo:", typeof studentDNI); 
+                console.log("SE BUSCA EN COLECCIÓN:", "Alumnos");
+                console.log("SE BUSCA EN CAMPO:", "DNI"); 
+
+                // 2. BÚSQUEDA ROBUSTA: Buscar por el CAMPO 'DNI' (no por el ID del documento)
+                const q = query(
+                    collection(db, "Alumnos"), // Colección con A mayúscula
+                    where("DNI", "==", studentDNI) // <-- BUSCA POR EL CAMPO DNI INTERNO
+                );
+
+                const studentSnapshot = await getDocs(q);
+
+                if (studentSnapshot.empty) {
+                    attendanceMessage.textContent = `❌ Alumno con DNI ${studentDNI} no encontrado.`;
+                    return;
+                }
+                
+                // Si lo encontramos, tomamos el primer resultado
+                const studentData = studentSnapshot.docs[0].data();
+                const today = new Date().toISOString().split('T')[0];
+                
+                // 3. Crear la data de la asistencia
+                const attendanceRecord = {
+                    studentDni: studentDNI,
+                    studentName: studentData.nombre,
+                    courseId: studentData.curso, 
+                    preceptorId: currentPreceptorId,
+                    date: today,
+                    time: new Date().toLocaleTimeString('es-AR'), 
+                    status: 'Presente',
+                    method: 'QR_Scan',
+                };
+                
+                // 4. Guardar el registro de asistencia en la colección 'asistencia' (minúscula)
+                const recordId = `${studentDNI}_${today}_${Date.now()}`;
+                const docRef = doc(db, "asistencia", recordId); 
+                await setDoc(docRef, attendanceRecord);
+
+                attendanceMessage.textContent = `✅ Asistencia registrada para ${studentData.nombre} (${studentData.curso}) hoy a las ${attendanceRecord.time}.`;
+                qrInput.value = ''; 
+                qrInput.focus(); 
+                
+                loadAttendanceReport();
+
+            } catch (error) {
+                // 🚨 Muestra el error real de Firebase si no es un "no encontrado" 🚨
+                attendanceMessage.textContent = `❌ Error al registrar: ${error.message}`;
+                console.error("Error al registrar asistencia (VER CONSOLA F12): ", error);
+            }
+        });
+
+
+        /* ------------------------------------------- */
+        /* REPORTE DE ASISTENCIA (Funcionalidad Clave) */
+        /* ------------------------------------------- */
+        async function loadAttendanceReport() {
+            reporteList.innerHTML = '<li>Cargando datos de asistencia...</li>';
+
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                const q = query(
+                    collection(db, "asistencia"),
+                    where("preceptorId", "==", currentPreceptorId),
+                    where("date", "==", today)
+                );
+                
+                const querySnapshot = await getDocs(q);
+                
+                if (querySnapshot.empty) {
+                    reporteList.innerHTML = '<li>No se han registrado asistencias hoy.</li>';
+                    return;
+                }
+
+                reporteList.innerHTML = `<li>**Registros de Asistencia de hoy (${today}):**</li>`;
+                
+                querySnapshot.forEach((doc) => {
+                    const record = doc.data();
+                    const listItem = document.createElement('li');
+                    listItem.textContent = `[${record.time}] - ${record.studentName} (${record.courseId}) - ${record.status}`;
+                    reporteList.appendChild(listItem);
+                });
+
+            } catch (error) {
+                reporteList.innerHTML = `<li>❌ Error al cargar el reporte: ${error.message}</li>`;
+                console.error("Error al cargar reporte: ", error);
+            }
+        }
+
+
+        /* ------------------------------------------- */
+        /* PROTECCIÓN Y LOGOUT                         */
+        /* ------------------------------------------- */
+        
+        // 5. Protección de la página: Verifica el usuario y el rol
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                const docRef = doc(db, "usuarios", user.uid);
+                const docSnap = await getDoc(docRef);
+
+                if (docSnap.exists() && docSnap.data().rol === 'preceptor') {
+                    currentPreceptorId = user.uid;
+                    console.log("Acceso concedido al Preceptor.");
+                    document.getElementById('welcomeMessage').textContent = `Bienvenido/a, ${docSnap.data().email.split('@')[0]}`;
+                    qrInput.focus(); 
+                    loadAttendanceReport(); 
+                } else {
+                    alert("Acceso denegado. No tienes permisos de preceptor.");
+                    signOut(auth).then(() => {
+                        window.location.href = "index.html"; 
+                    });
+                }
+            } else {
+                alert("Acceso denegado. Por favor, inicia sesión.");
+                window.location.href = "index.html";
+            }
+        });
+
+        // 6. Función de Logout
+        logoutBtn.addEventListener('click', () => {
+            signOut(auth).then(() => {
+                alert("Sesión cerrada correctamente.");
+                window.location.href = "index.html"; 
+            }).catch((error) => {
+                console.error("Error al cerrar sesión: ", error);
+            });
+        });
+    </script>
+</body>
+</html>S
